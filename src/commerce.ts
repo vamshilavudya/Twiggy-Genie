@@ -30,7 +30,9 @@ export async function search(q: Query, u: User, f: z.infer<typeof Search>, now =
   for (const d of rows) {
     const dish = view(u, d);
     if (!isOpen(d, now) || violation(u, d)) continue;
-    if (f.query && !d.name.toLowerCase().includes(f.query.toLowerCase())) continue;
+    // Every word must appear, so "chicken biryani" also finds "Chicken Dum Biryani".
+    const words = f.query?.toLowerCase().split(/\s+/).map((w) => w.replace(/s$/, "")) ?? [];
+    if (!words.every((w) => d.name.toLowerCase().includes(w))) continue;
     if (f.cuisine && d.cuisine.toLowerCase() !== f.cuisine.toLowerCase()) continue;
     if (f.veg && d.veg_type !== "veg") continue;
     if (f.maxPrice && d.price > f.maxPrice) continue;

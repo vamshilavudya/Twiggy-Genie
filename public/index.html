@@ -1,0 +1,164 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Twiggy Genie</title>
+<style>
+  #note{color:#d32f2f;font-weight:700;text-align:center}
+[hidden]{display:none!important}
+body{margin:0;font:16px system-ui,sans-serif;background:#fff7f0;color:#222}
+header{background:linear-gradient(135deg,#ff8a1f,#f4511e);color:#fff;text-align:center;padding:32px 16px}
+header h1{margin:0;font-size:2.5rem}
+.wrap{max-width:1100px;margin:auto;padding:16px}
+.box{background:#fff;border-radius:20px;padding:16px;box-shadow:0 6px 24px #0001;margin-bottom:16px}
+input,select,button{font:inherit;padding:10px;margin:4px;border-radius:12px;border:1px solid #ddd;max-width:100%}
+button{background:#f4511e;color:#fff;border:0;font-weight:600;cursor:pointer}button:disabled{opacity:.5}
+main{display:grid;grid-template-columns:2fr 1fr;gap:16px}@media(max-width:800px){main{grid-template-columns:1fr}}
+#dishes{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.card{margin:0;transition:transform .15s}.card:hover{transform:translateY(-4px)}
+.icon{font-size:3.5rem;text-align:center;background:#ffedd5;border-radius:14px}
+small{color:#666;display:block}
+#log{height:300px;overflow:auto;white-space:pre-wrap;background:#fff7f0;border-radius:12px;padding:8px}
+.user{text-align:right;font-weight:600;color:#c2410c}.tool{font:12px monospace;opacity:.6}
+header{padding:56px 16px 64px;border-radius:0 0 48px 48px;background:radial-gradient(circle at 15% 30%,#ffb347,transparent 45%),linear-gradient(135deg,#ff7a00,#e8360c)}
+header h1{font-size:clamp(2.2rem,6vw,3.8rem);text-shadow:0 4px 16px #0003}
+#chips{display:flex;gap:10px;overflow-x:auto;padding:4px 0 16px}
+#chips button{background:#fff;color:#222;box-shadow:0 4px 14px #0001;white-space:nowrap;border-radius:999px}
+.card{border-radius:24px}.card:hover{transform:translateY(-8px);box-shadow:0 18px 36px #f4511e33}
+.icon{font-size:5rem;padding:18px;background:linear-gradient(135deg,#ffe0b2,#ffccbc);margin-bottom:8px}
+.card button{width:100%;margin:10px 0 0}
+main>div:last-child{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow:auto}
+@media(max-width:800px){main>div:last-child{position:static;max-height:none}}
+</style>
+<header><h1>🍛 Twiggy Genie</h1><div>Tap a dish, or just tell Genie what you’re craving</div></header>
+<div class="wrap">
+<div id="auth" class="box">
+  <input id="email" type="email" placeholder="Email"><input id="password" type="password" placeholder="Password (8+)"><button id="login">Log in</button>
+  <p>New here? Fill these too, then sign up.</p>
+  <select id="diet"><option>veg</option><option>jain</option><option>eggetarian</option><option>nonveg</option></select>
+  <select id="city"><option>Hyderabad</option><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Chennai</option><option>Pune</option></select>
+  <input id="address" placeholder="Address"><input id="budget" type="number" value="500"><input id="allergens" placeholder="Allergens: peanut,dairy">
+  <button id="signup">Sign up</button>
+</div>
+<p id="note" role="alert"></p>
+<main id="app" hidden>
+  <div>
+    <div id="chips"></div>
+    <div class="box"><input id="query" placeholder="Search biryani, dosa…"><input id="max" type="number" placeholder="Max ₹"><button id="find">Search</button></div>
+    <div id="dishes"></div>
+  </div>
+  <div>
+    <div class="box"><h3>🛒 Cart</h3><div id="cart"></div><div id="checkout"></div><div id="order"></div></div>
+    <div class="box"><h3>✨ Ask Genie</h3><div id="log"></div>
+      <input id="msg" placeholder="Spicy food under 300"><button id="mic" aria-label="Speak">🎤</button><button id="send">Send</button></div>
+  </div>
+</main>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+let token, timer, spoke = false;
+const el = (tag, text = "", cls = "") => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
+const note = (t) => { $("note").textContent = t; };
+const headers = () => ({ "content-type": "application/json", authorization: "Bearer " + token });
+async function api(path, method = "GET", body) {
+  const res = await fetch("/api/" + path, { method, headers: headers(), body: body && JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Check the fields and try again.");
+  return data;
+}
+const button = (label, run) => { const b = el("button", label); b.onclick = async () => {
+  b.disabled = true; note(""); try { await run(); } catch (e) { note(e.message); } b.disabled = false; }; return b; };
+const icon = (n) => [[/biryani|rice/i,"🍛"],[/dosa|idli|uttapam/i,"🥞"],[/paneer|curry|masala/i,"🍲"],[/noodle|manchurian/i,"🍜"],[/cake|jamun|kulfi|ice|halwa/i,"🍨"],[/roti|naan|paratha/i,"🫓"],[/salad|bowl/i,"🥗"],[/chicken|mutton/i,"🍗"],[/fish|prawn/i,"🐟"]].find(([r]) => r.test(n))?.[1] || "🍽️";
+
+function showCart(c) {
+  $("cart").replaceChildren(); $("checkout").replaceChildren();
+  if (!c.items.length) return $("cart").append(el("small", "Your cart is empty"));
+  $("cart").append(el("b", c.restaurant));
+  for (const i of c.items) {
+    const row = el("div", `${i.quantity} × ${i.name} ₹${i.price * i.quantity} `);
+    const set = (quantity) => async () => showCart(await api("cart", "PUT", { dishId: i.dishId, quantity }));
+    row.append(button("−", set(i.quantity - 1)), button("+", set(i.quantity + 1)));
+    $("cart").append(row);
+  }
+  $("cart").append(el("b", `Total ₹${c.total}`));
+  $("checkout").append(button("Preview order", async () => {
+    const p = await api("cart/preview", "POST", {});
+    let sure = !p.needsHighValueConfirmation;
+    const yes = button(`Yes, place ₹${p.total} order`, async () => {
+      if (!sure) { sure = true; return note("This is above ₹2000. Press the button again to confirm."); }
+      const o = await api("orders", "POST", { confirmationId: p.confirmationId, acknowledgeHighValue: p.needsHighValueConfirmation });
+      showCart(await api("cart")); track(o.orderId);
+    });
+    $("checkout").replaceChildren(el("p", `About ${p.etaMinutes} minutes.${p.overBudget ? " Above your usual budget." : ""}`), yes);
+  }));
+}
+function track(id) {
+  clearInterval(timer);
+  const update = async () => {
+    const o = await api("orders/" + id);
+    $("order").replaceChildren(el("p", "📦 " + o.status.replaceAll("_", " ")));
+    if (["PLACED", "ACCEPTED"].includes(o.status)) $("order").append(button("Cancel order", async () => { await api(`orders/${id}/cancel`, "POST", {}); await update(); }));
+    if (["DELIVERED", "CANCELLED"].includes(o.status)) clearInterval(timer);
+  };
+  update(); timer = setInterval(() => update().catch(() => {}), 10000);
+}
+async function search() {
+  const p = new URLSearchParams();
+  if ($("query").value) p.set("query", $("query").value);
+  if ($("max").value) p.set("maxPrice", $("max").value);
+  const found = await api("search?" + p);
+  $("dishes").replaceChildren();
+  if (!found.length) $("dishes").append(el("p", "No open restaurant matches right now."));
+  for (const r of found) for (const d of r.dishes.slice(0, 3)) {
+    const card = el("div", "", "box card");
+    card.append(el("div", icon(d.name), "icon"), el("b", d.name), el("small", `${r.name} · ⭐ ${r.rating}`),
+      el("small", `₹${d.price} · ${d.etaMinutes} min ${"🌶️".repeat(Math.min(d.spice, 3))}`),
+      button("Add", async () => showCart(await api("cart", "PUT", { dishId: d.dishId, quantity: 1 }))));
+    $("dishes").append(card);
+  }
+}
+async function enter(path) {
+  const body = { email: $("email").value, password: $("password").value };
+  if (path === "signup") Object.assign(body, { diet: $("diet").value, city: $("city").value, budget: Number($("budget").value),
+    address: $("address").value || undefined, allergens: $("allergens").value.split(",").map((a) => a.trim()).filter(Boolean) });
+  token = (await api(path, "POST", body)).token;
+  $("auth").hidden = true; $("app").hidden = false;
+  showCart(await api("cart")); await search();
+}
+const add = (text, cls) => { $("log").append(el("div", text, cls)); $("log").scrollTop = 1e9; };
+async function send() {
+  const message = $("msg").value.trim(); if (!message || $("send").disabled) return;
+  const aloud = spoke; spoke = false;
+  $("msg").value = ""; $("send").disabled = true; add(message, "user");
+  try {
+    const res = await fetch("/api/chat", { method: "POST", headers: headers(), body: JSON.stringify({ message }) });
+    if (!res.ok) return add((await res.json()).error, "bot");
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      const parts = (buffer += value).split("\n\n"); buffer = parts.pop();
+      for (const part of parts) {
+        const e = JSON.parse(part.slice(6));
+        if (e.type === "tool") add(`→ ${e.name} ${JSON.stringify(e.args)}`, "tool");
+        if (e.type === "result") add(`${e.ok ? "✓" : "✗"} ${e.name}`, "tool");
+        if (e.type === "cart") showCart(e.cart);
+        if (e.type === "reply") {
+          add(e.text, "bot");
+          if (aloud) speechSynthesis.speak(new SpeechSynthesisUtterance(e.text));
+          const id = e.text.match(/Order id: ([\w-]+)/)?.[1]; if (id) track(id);
+        }
+      }
+    }
+  } catch { add("Connection problem. Try again.", "bot"); } finally { $("send").disabled = false; }
+}
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+$("mic").hidden = !Speech;
+$("mic").onclick = () => { const r = new Speech(); r.lang = "en-IN";
+  r.onresult = (e) => { $("msg").value = e.results[0][0].transcript; spoke = true; send(); };
+  r.onerror = () => note("Could not hear you. Check microphone permission."); r.start(); };
+for (const [label, word] of [["🍽️ All",""],["🍛 Biryani","biryani"],["🥞 Dosa","dosa"],["🧀 Paneer","paneer"],["🍜 Noodles","noodle"],["🍨 Desserts","jamun"]])
+  $("chips").append(button(label, async () => { $("query").value = word; await search(); }));
+const run = (f) => () => { note(""); f().catch((e) => note(e.message)); };
+$("login").onclick = run(() => enter("login")); $("signup").onclick = run(() => enter("signup"));
+$("find").onclick = run(search); $("send").onclick = send;
+$("msg").onkeydown = (e) => { if (e.key === "Enter") send(); };
+</script>

@@ -30,7 +30,7 @@ export function createMcpServer(q: Query, user: User, now: () => Date) {
   }
 
   tool("search_restaurants", "Search open restaurants in the user's city. Only returns dishes safe for the user's diet and allergies.",
-    { query: z.string().optional().describe("Part of a dish name"), cuisine: z.string().optional(), veg: z.boolean().optional(),
+    { query: z.string().optional().describe("Words from a dish name only, never words like lunch or dinner"), cuisine: z.string().optional().describe("South Indian, North Indian, Chinese, Street Food, Healthy, Seafood, Biryani or Desserts"), veg: z.boolean().optional(),
       max_price: z.number().positive().optional(), min_rating: z.number().optional(), min_spice: z.number().optional(), max_eta_minutes: z.number().positive().optional() },
     { restaurants: z.array(z.object({ restaurantId: z.string(), name: z.string(), cuisine: z.string(), rating: z.number(), dishes: z.array(Dish) })) },
     async (a) => ({ restaurants: await shop.search(q, user, { query: a.query, cuisine: a.cuisine, veg: a.veg, maxPrice: a.max_price,
